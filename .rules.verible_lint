@@ -1,0 +1,2 @@
+# +dump is a bare flag, so $test$plusargs is the right call, not $value$plusargs.
+-plusarg-assignment
