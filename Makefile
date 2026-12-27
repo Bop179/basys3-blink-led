@@ -5,13 +5,15 @@
 #   make lint        Verilator -Wall lint + Verible style lint
 #   make synth       Yosys synth_xilinx: quick LUT/FF count, no Vivado needed
 #   make oss-bit     open-source build on this Mac (openXC7 via Apio)
+#   make timing      show final nextpnr clock frequencies after routing
 #   make bit         Vivado build (wherever `vivado` is on PATH)
 #   make remote-bit  rsync to ececomp, build there, copy build/top.bit back
 #   make flash       load build/top.bit into FPGA RAM (lost on power-off)
 #   make flash-persist  write it to the board's SPI flash instead
 #   make clean
 
-TOP   ?= top
+TOP   ?= blinky
+XDC   ?= xdc/basys3.xdc
 RTL   := $(wildcard rtl/*.sv)
 TB    := tb/tb_$(TOP).sv
 BUILD := build
@@ -32,7 +34,7 @@ CHIPDB  := $(OXC7)/chipdb/xc7a35tcpg236.bin
 VFLAGS := --binary --timing --timescale 1ns/1ps -Wall -Wno-DECLFILENAME \
           -Mdir $(BUILD)/obj --top-module tb_$(TOP)
 
-.PHONY: sim wave lint synth oss-bit bit remote-bit flash flash-persist clean
+.PHONY: sim wave lint synth oss-bit timing bit remote-bit flash flash-persist clean
 
 sim: | $(BUILD)
 	@verilator $(VFLAGS) $(RTL) $(TB) >$(BUILD)/verilator.log 2>&1 \
@@ -61,12 +63,17 @@ synth: | $(BUILD)
 
 oss-bit: $(BIT)
 
+timing: $(BUILD)/$(TOP).fasm
+	@awk '/Max frequency for clock/ { report[$$6] = $$0 } \
+	      END { if (!length(report)) exit 1; for (clock in report) print report[clock] }' \
+	      $(BUILD)/nextpnr.log
+
 $(BUILD)/$(TOP).json: $(RTL) | $(BUILD)
 	yosys -q -l $(BUILD)/yosys.log -p "read_verilog -sv $(RTL); \
 	  synth_xilinx -flatten -abc9 -family xc7 -top $(TOP); write_json $@"
 
-$(BUILD)/$(TOP).fasm: $(BUILD)/$(TOP).json xdc/basys3.xdc
-	$(OXC7)/bin/nextpnr-xilinx --chipdb $(CHIPDB) --xdc xdc/basys3.xdc \
+$(BUILD)/$(TOP).fasm: $(BUILD)/$(TOP).json $(XDC)
+	$(OXC7)/bin/nextpnr-xilinx --chipdb $(CHIPDB) --xdc $(XDC) \
 	  --json $< --fasm $@ -l $(BUILD)/nextpnr.log -q
 
 $(BIT): $(BUILD)/$(TOP).fasm
